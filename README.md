@@ -111,8 +111,15 @@ Alternatives: a free-tier Oracle Cloud VM or any always-on box with
 
 Task dates are recognized from wording such as "Go to the event on October 20",
 "submit homework tomorrow", "on Friday", "next Monday", "in 3 days", or an
-ISO date (`2026-10-20`). The task keeps its original wording and stores a separate
-`due_date`; Notion sync automatically creates and fills a **Date** property.
+ISO date (`2026-10-20`). Recognized date phrases and their connectors (such as
+"due October 20") are removed from the title and stored in a separate `due_date`;
+Notion sync automatically creates and fills a **Date** property. Raw capture
+wording is preserved in the transcript. Unclear dates stay in the title.
+Trailing category phrases are also separated: "Follow up with guy making merch
+for Stack" becomes "Follow up with guy making merch" in **Stack**. This works
+with configured category names (including `CS211` for `CS 211`) after `for`, `in`,
+or `under`, and with existing explicit category tags. Category words elsewhere in
+a title are preserved. Dates and category phrases can be used together.
 Relative dates use `TASK_TIMEZONE` (default `America/Indiana/Indianapolis`).
 Month/day dates without a year use their next occurrence; numeric dates use US
 month/day order (`10/20/2026`). "Next Friday" means the next Friday strictly after

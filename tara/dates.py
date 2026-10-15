@@ -100,3 +100,20 @@ def extract_date(text: str, today: date | None = None) -> str | None:
     if None in resolved or len(set(resolved)) != 1:
         return None
     return resolved[0].isoformat()
+
+
+def task_date(text: str, today: date | None = None) -> tuple[str, str | None]:
+    """Separate a confidently recognized date from its task title."""
+    value = extract_date(text, today)
+    if value is None:
+        return text, None
+    title = text
+    for match in reversed(list(PATTERN.finditer(text))):
+        before = title[:match.start()]
+        # Remove the date's connector too: 'homework due on October 20'.
+        connector = re.search(r"\b(?:due(?:\s+(?:on|by))?|on|by|for)\s*:?\s*$", before, re.I)
+        start = connector.start() if connector else match.start()
+        title = title[:start] + " " + title[match.end():]
+    title = re.sub(r"\s+", " ", title).strip(" \t.,;:–-")
+    # A date-only utterance has no useful title to replace it with.
+    return (title if len(title) >= 2 else text), value

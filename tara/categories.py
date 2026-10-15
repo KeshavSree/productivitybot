@@ -151,6 +151,8 @@ BY_NAME: dict[str, Category] = {c.name.lower(): c for c in CATEGORIES}
 def lookup(name: str) -> Category | None:
     """Find a category by name, ignoring case and spaces ("cs373" -> CS 373)."""
     key = name.strip().lower()
+    if key == INBOX.lower():
+        return Category(INBOX, "gray")
     if key in BY_NAME:
         return BY_NAME[key]
     squashed = key.replace(" ", "")

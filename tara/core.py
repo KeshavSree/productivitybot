@@ -14,7 +14,7 @@ from rapidfuzz import fuzz
 from .classifier import Classifier, Result
 from .notion import Notion
 from .parser import parse, split_tasks
-from .dates import date_mentions, extract_date
+from .dates import date_mentions, extract_date, task_date
 from .store import Store, Task
 
 log = logging.getLogger(__name__)
@@ -204,10 +204,18 @@ class TaskService:
     def _add_local(self, user_id: int, text: str, category: str | None = None) -> list[Added]:
         added = []
         for parsed in parse(text):
-            result = self.classifier.classify(parsed.content, parsed.explicit_category)
-            if category and not parsed.explicit_category:
+            title, due_date = task_date(parsed.content)
+            explicit = parsed.explicit_category
+            # A date can follow the routing phrase: 'merch for Stack tomorrow'.
+            refined = parse(title)
+            if refined and (not explicit or not refined[0].explicit_category
+                            or refined[0].explicit_category.name == explicit.name):
+                title = refined[0].content
+                explicit = explicit or refined[0].explicit_category
+            result = self.classifier.classify(title, explicit)
+            if category and not explicit:
                 result = Result(category, 0.0, "context", "Personal correction evidence; score is not a probability")
-            task = self.store.add_task(user_id, parsed.content, result.category, extract_date(parsed.content))
+            task = self.store.add_task(user_id, title, result.category, due_date)
             added.append(Added(task, result))
         return added
 
@@ -546,18 +554,25 @@ class TaskService:
             raise ValueError("Task not found")
         if not intended or len(intended) > 2000 or len(split_tasks(intended)) != 1:
             raise ValueError("Supply one task title, 1–2000 characters")
+        title, due_date = task_date(intended)
+        parsed_title = parse(title)
+        explicit_category = parsed_title[0].explicit_category if parsed_title else None
+        if parsed_title:
+            title = parsed_title[0].content
+        correction_category = explicit_category.name if explicit_category else task.category
         with self.store.transaction():
-            self.store.set_content(task_id, intended)
+            self.store.set_content(task_id, title)
+            if explicit_category:
+                self.store.set_category(task_id, correction_category)
             if date_mentions(intended):
-                due_date = extract_date(intended)
                 if due_date is None:
                     raise ValueError("The corrected wording has an invalid or conflicting date. Supply one date or use date: separately.")
                 self.store.set_date(task_id, due_date)
-            self.store.teach_speech(user_id, task.content, intended, task.category, kind="example")
+            self.store.teach_speech(user_id, task.content, intended, correction_category, kind="example")
             for capture in self.store.db.execute("""SELECT * FROM speech_captures
                 WHERE user_id = ? ORDER BY created_at DESC LIMIT 200""", (user_id,)).fetchall():
                 if json.loads(capture["task_ids"]) == [task_id] and not completion_text(capture["raw"]):
-                    self.store.teach_speech(user_id, capture["raw"], intended, task.category, kind="example")
+                    self.store.teach_speech(user_id, capture["raw"], intended, correction_category, kind="example")
                     evidence = json.loads(capture["evidence"])
                     evidence.setdefault("feedback", []).append({"task_id": task_id, "intended": intended,
                                                                  "method": "human_title_correction"})

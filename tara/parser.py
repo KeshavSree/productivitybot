@@ -27,6 +27,9 @@ _FILLER = re.compile(
 )
 _PREFIX = re.compile(r"^\s*(?:\[([^\]]{1,24})\]|#([\w ]{1,24}?)\b|([\w ]{1,24}?)\s*:)\s*(.+)$")
 _SUFFIX_TAG = re.compile(r"^(.+?)\s+#(\w[\w ]{0,23})\s*$")
+_SUFFIX_CATEGORY = re.compile(
+    r"^(.+?)\s+(?:for|in|under|in\s+(?:the\s+)?category|category)\s*:?\s+"
+    r"([\w ]{1,24}?)\s*[.!?,;]*$", re.I)
 
 
 @dataclass
@@ -64,6 +67,13 @@ def _explicit(s: str) -> tuple[str, Category | None]:
     if m:
         cat = lookup(m.group(2))
         if cat:
+            return m.group(1).strip(), cat
+    # Category names count as metadata only in a trailing routing phrase.
+    # 'Merch for Stack' routes to Stack; 'Review Stack merch designs' stays intact.
+    m = _SUFFIX_CATEGORY.match(s)
+    if m:
+        cat = lookup(m.group(2))
+        if cat and len(m.group(1).strip()) >= 2:
             return m.group(1).strip(), cat
     return s, None
 
