@@ -77,6 +77,9 @@ class GroqCorrector:
 
     async def propose(self, raw: str, context: dict) -> dict:
         # No SDK, automatic retries, tools, or stored remote conversation history.
+        schema = {**SCHEMA, "properties": {**SCHEMA["properties"], "category": {
+            "type": "string", "enum": list(dict.fromkeys(
+                [c["name"] for c in context["categories"]] + [INBOX, ""]))}}}
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=self.timeout)) as http:
             async with http.post("https://api.groq.com/openai/v1/chat/completions", headers={
                 "Authorization": f"Bearer {self.key}"}, json={
@@ -84,7 +87,7 @@ class GroqCorrector:
                 "messages": [{"role": "system", "content": PROMPT},
                              {"role": "user", "content": json.dumps({"transcript": raw, "context": context})}],
                 "response_format": {"type": "json_schema", "json_schema": {
-                    "name": "speech_correction", "strict": True, "schema": SCHEMA}},
+                    "name": "speech_correction", "strict": True, "schema": schema}},
             }) as response:
                 if response.status != 200:
                     raise RuntimeError(f"Correction provider returned HTTP {response.status}")

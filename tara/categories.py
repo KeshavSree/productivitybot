@@ -9,7 +9,8 @@ Keywords can also be added at runtime from Discord with /keyword, which are stor
 in SQLite and merged with these.
 """
 
-from dataclasses import dataclass, field
+import re
+from dataclasses import dataclass, field, replace
 
 INBOX = "Inbox"
 
@@ -31,7 +32,7 @@ def _course(prefixes: str, number: str) -> tuple[str, ...]:
     )
 
 
-CATEGORIES: tuple[Category, ...] = (
+CATEGORIES: list[Category] = [
     Category(
         name="CS 373",
         color="blue",
@@ -142,10 +143,28 @@ CATEGORIES: tuple[Category, ...] = (
             "apply to 5 jobs on linkedin",
         ),
     ),
-)
+]
 
-NAMES: tuple[str, ...] = tuple(c.name for c in CATEGORIES)
+NAMES: list[str] = [c.name for c in CATEGORIES]
 BY_NAME: dict[str, Category] = {c.name.lower(): c for c in CATEGORIES}
+
+
+def register_categories(options: list[dict]) -> None:
+    """Update the shared registry in place so existing imports see new options."""
+    for option in options:
+        name, color = option["name"], option.get("color", "gray")
+        if not name.strip() or name.casefold() == INBOX.casefold():
+            continue
+        old = lookup(name)
+        if old:
+            updated = replace(old, color=color)
+            CATEGORIES[CATEGORIES.index(old)] = updated
+        else:
+            pattern = r"(?<!\w)" + r"\s*".join(map(re.escape, name.split())) + r"(?!\w)"
+            updated = Category(name, color, patterns=(pattern,))
+            CATEGORIES.append(updated)
+        BY_NAME[updated.name.casefold()] = updated
+    NAMES[:] = [c.name for c in CATEGORIES]
 
 
 def lookup(name: str) -> Category | None:

@@ -8,15 +8,27 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .categories import BY_NAME, CATEGORIES, INBOX
+from .categories import BY_NAME, CATEGORIES, INBOX, lookup
 from .core import Added, TaskService, completion_text
 from .store import Task
 
 log = logging.getLogger(__name__)
 
 EMOJI = {"blue": "🟦", "green": "🟩", "purple": "🟪", "orange": "🟧", "pink": "🩷", "red": "🟥", "gray": "⬜"}
-ALL_CATEGORIES = [c.name for c in CATEGORIES] + [INBOX]
-CATEGORY_CHOICES = [app_commands.Choice(name=n, value=n) for n in ALL_CATEGORIES]
+def all_categories() -> list[str]:
+    return [c.name for c in CATEGORIES] + [INBOX]
+
+
+async def category_autocomplete(interaction: discord.Interaction, current: str):
+    return [app_commands.Choice(name=n[:100], value=n) for n in all_categories()
+            if len(n) <= 100 and current.casefold() in n.casefold()][:25]
+
+
+def checked_category(name: str) -> str:
+    category = lookup(name)
+    if not category:
+        raise ValueError("Unknown category. Choose one of the suggestions or use /categories.")
+    return category.name
 
 
 def emoji(category: str) -> str:
@@ -37,10 +49,13 @@ def grouped_embed(title: str, tasks: list[Task], footer: str | None = None) -> d
     by_cat: dict[str, list[Task]] = {}
     for t in tasks:
         by_cat.setdefault(t.category, []).append(t)
-    for cat in ALL_CATEGORIES:
+    visible = [cat for cat in dict.fromkeys(all_categories() + list(by_cat)) if cat in by_cat]
+    for cat in visible[:25]:
         if cat in by_cat:
             lines = "\n".join(f"• #{t.id} {short(t.content, 180)}" for t in by_cat[cat])
-            embed.add_field(name=f"{emoji(cat)} {cat}", value=lines[:1024], inline=False)
+            embed.add_field(name=f"{emoji(cat)} {cat}", value=lines[:min(1024, 4000 // len(visible[:25]))], inline=False)
+    if len(visible) > 25:
+        footer = (footer + ". " if footer else "") + "Showing 25 categories; use /list category to view others."
     if not tasks:
         embed.description = "Nothing here."
     if footer:
@@ -58,7 +73,11 @@ async def _check(interaction: discord.Interaction) -> bool:
 
 
 def category_options(current: str | None = None) -> list[discord.SelectOption]:
-    return [discord.SelectOption(label=n, value=n, emoji=emoji(n), default=(n == current)) for n in ALL_CATEGORIES]
+    names = [n for n in all_categories() if len(n) <= 100]
+    if len(names) > 25:
+        # All categories remain reachable through autocomplete and reply feedback.
+        names = list(dict.fromkeys(([current] if current in names else []) + [INBOX] + names[::-1]))[:25]
+    return [discord.SelectOption(label=n, value=n, emoji=emoji(n), default=(n == current)) for n in names]
 
 
 class CategorySelect(discord.ui.DynamicItem[discord.ui.Select], template=r"(?:tara|kira|charles):cat:(?P<task>\d+)"):
@@ -400,12 +419,12 @@ class Tara(commands.Bot):
 
 def register_commands(tree: app_commands.CommandTree):
     @tree.command(name="teach", description="Teach a recurring Siri mishearing; optionally limit its context")
-    @app_commands.choices(category=CATEGORY_CHOICES)
+    @app_commands.autocomplete(category=category_autocomplete)
     async def teach(interaction: discord.Interaction, original: str, intended: str,
-                    category: app_commands.Choice[str] | None = None, context: str = ""):
+                    category: str | None = None, context: str = ""):
         try:
             memory_id = service(interaction).store.teach_speech(
-                interaction.user.id, original, intended, category.value if category else None,
+                interaction.user.id, original, intended, checked_category(category) if category else None,
                 context, "pattern" if context else "vocabulary")
         except ValueError as exc:
             return await interaction.response.send_message(str(exc), ephemeral=True)
@@ -449,9 +468,13 @@ def register_commands(tree: app_commands.CommandTree):
         await send_added(interaction.followup.send, added)
 
     @tree.command(name="list", description="Show your open tasks, tick them off or move them")
-    @app_commands.choices(category=CATEGORY_CHOICES)
-    async def list_(interaction: discord.Interaction, category: app_commands.Choice[str] | None = None):
-        tasks = service(interaction).store.open_tasks(interaction.user.id, category.value if category else None)
+    @app_commands.autocomplete(category=category_autocomplete)
+    async def list_(interaction: discord.Interaction, category: str | None = None):
+        try:
+            name = checked_category(category) if category else None
+        except ValueError as exc:
+            return await interaction.response.send_message(str(exc), ephemeral=True)
+        tasks = service(interaction).store.open_tasks(interaction.user.id, name)
         footer = f"Showing the first 25 of {len(tasks)}" if len(tasks) > 25 else None
         view = list_view(tasks)
         kwargs = {"view": view} if view else {}
@@ -460,11 +483,15 @@ def register_commands(tree: app_commands.CommandTree):
 
     @tree.command(name="keyword", description="Teach me a word that always means a category")
     @app_commands.describe(word="e.g. 'regression' for STAT 417, or 'figma' for Stack")
-    @app_commands.choices(category=[c for c in CATEGORY_CHOICES if c.value != INBOX])
-    async def keyword(interaction: discord.Interaction, category: app_commands.Choice[str], word: str):
-        service(interaction).teach_keyword(category.value, word.strip())
+    @app_commands.autocomplete(category=category_autocomplete)
+    async def keyword(interaction: discord.Interaction, category: str, word: str):
+        try:
+            category = checked_category(category)
+        except ValueError as exc:
+            return await interaction.response.send_message(str(exc), ephemeral=True)
+        service(interaction).teach_keyword(category, word.strip())
         await interaction.response.send_message(
-            f"Got it. Tasks mentioning **{word.strip()}** now go to {emoji(category.value)} **{category.value}**.",
+            f"Got it. Tasks mentioning **{word.strip()}** now go to {emoji(category)} **{category}**.",
             ephemeral=True)
 
     @tree.command(name="categories", description="See the categories and the words I use to recognise them")
@@ -472,13 +499,17 @@ def register_commands(tree: app_commands.CommandTree):
         learned = service(interaction).store.keywords()
         embed = discord.Embed(title="Categories", color=discord.Color.blurple(),
                               description="Tag a task to force a category: `stack: ...`, `#mlp ...`, `[cs 211] ...`")
+        await interaction.response.defer(ephemeral=True)
         for c in CATEGORIES:
+            if len(embed.fields) == 25:
+                await interaction.followup.send(embed=embed, ephemeral=True)
+                embed = discord.Embed(title="Categories (continued)", color=discord.Color.blurple())
             words = list(c.keywords) + learned.get(c.name, [])
             value = "Matched by name or course number."
             if words:
                 value += "\nAlso: " + ", ".join(words[:40])
-            embed.add_field(name=f"{emoji(c.name)} {c.name}", value=value[:1024], inline=False)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+            embed.add_field(name=f"{emoji(c.name)} {c.name}", value=value[:150], inline=False)
+        await interaction.followup.send(embed=embed, ephemeral=True)
 
 
 def env_int(name: str) -> int | None:

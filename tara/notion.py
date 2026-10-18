@@ -100,6 +100,14 @@ class Notion:
 
     # ---- tasks -----------------------------------------------------------------
 
+    async def categories(self) -> list[dict]:
+        db = await self._req("GET", f"/databases/{self.database_id}")
+        prop = db["properties"].get(CATEGORY_PROP, {})
+        if "select" not in prop:
+            raise NotionError("Category must be a Notion select property")
+        return [{"name": option["name"], "color": option.get("color", "gray")}
+                for option in prop["select"]["options"]]
+
     async def find_task(self, source_id: str) -> str | None:
         """Recover a successful creation whose response was lost before local save."""
         data = await self._req("POST", f"/databases/{self.database_id}/query", {

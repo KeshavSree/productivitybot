@@ -46,6 +46,7 @@ async def run() -> None:
     # Storage identity stays stable through the package/display-name rename.
     store = Store(Path(os.getenv("DATA_DIR", "./data")) / "charles.db")
     service = TaskService(store, notion)
+    await service.refresh_categories()
     trigger = os.getenv("TRIGGER_WORD", "t").strip()
     if trigger.lower() in {"c", "k"}:
         trigger = "t"  # Migrate older Railway settings without a dashboard edit.

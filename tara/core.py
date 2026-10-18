@@ -190,6 +190,9 @@ class TaskService:
     def __init__(self, store: Store, notion: Notion | None):
         self.store = store
         self.notion = notion
+        from .categories import register_categories
+        register_categories(store.category_registry())
+        self._categories_refreshed = None
         self.classifier = Classifier(store.keywords(), store.corrections())
         self._sync_lock = asyncio.Lock()
         self._schema_ready = False
@@ -412,7 +415,21 @@ class TaskService:
                 log.exception("Notion archive failed; kept queued")
         return count
 
+    async def refresh_categories(self) -> None:
+        if not self.notion or (self._categories_refreshed is not None
+                               and time.monotonic() - self._categories_refreshed < 60):
+            return
+        from .categories import register_categories
+        try:
+            options = await self.notion.categories()
+            self.store.save_categories(options)
+            register_categories(options)
+            self._categories_refreshed = time.monotonic()
+        except Exception:
+            log.exception("Could not refresh Notion categories; keeping cached categories")
+
     async def sync_pending(self) -> int:
+        await self.refresh_categories()
         rows = self.store.db.execute("SELECT task_id FROM notion_sync ORDER BY task_id").fetchall()
         count = 0
         # Release between tasks so a Discord interaction can also sync promptly.

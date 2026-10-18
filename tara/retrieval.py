@@ -65,6 +65,8 @@ def retrieve(store, user_id: int, raw: str, classifier) -> dict:
         if len(tasks) == 5:
             break
     category_votes = Counter()
+    for name, score in classifier.rule_scores(raw).items():
+        category_votes[name] += score
     for m in relevant[:20]:
         if m["category"]:
             category_votes[m["category"]] += similarity(raw, m["original"]) / 100

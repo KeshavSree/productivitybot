@@ -109,6 +109,15 @@ Alternatives: a free-tier Oracle Cloud VM or any always-on box with
 
 ## Phone capture: Siri and the Lock Screen
 
+New options added to the existing Notion **Category** select property are imported
+automatically at startup and about once per minute while Tara runs. Names and
+colors are cached persistently. New categories work with explicit tags, trailing
+phrases (`follow up for Research`), category replies, autocomplete, and learning
+from category corrections. Use a category name of at most 50 characters. This
+imports additions; deleting/renaming a category does not migrate existing tasks.
+With more than 25 categories, use command autocomplete or `category: name` replies
+to reach options outside the quick menu.
+
 Task dates are recognized from wording such as "Go to the event on October 20",
 "submit homework tomorrow", "on Friday", "next Monday", "in 3 days", or an
 ISO date (`2026-10-20`). Recognized date phrases and their connectors (such as

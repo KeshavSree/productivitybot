@@ -85,8 +85,11 @@ class Classifier:
     def rule_scores(self, text: str) -> dict[str, int]:
         scores: dict[str, int] = {}
         for c in CATEGORIES:
-            s = sum(PATTERN_WEIGHT for p in self._patterns[c.name] if p.search(text))
-            s += sum(KEYWORD_WEIGHT for k in self._keywords[c.name] if k.search(text))
+            patterns = self._patterns.get(c.name)
+            if patterns is None:
+                patterns = [re.compile(p, re.I) for p in c.patterns]
+            s = sum(PATTERN_WEIGHT for p in patterns if p.search(text))
+            s += sum(KEYWORD_WEIGHT for k in self._keywords.get(c.name, []) if k.search(text))
             s += sum(LEARNED_KEYWORD_WEIGHT for k in self._learned.get(c.name, []) if k.search(text))
             if s:
                 scores[c.name] = s

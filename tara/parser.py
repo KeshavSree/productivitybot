@@ -25,11 +25,11 @@ _FILLER = re.compile(
     r")\s+",
     re.IGNORECASE,
 )
-_PREFIX = re.compile(r"^\s*(?:\[([^\]]{1,24})\]|#([\w ]{1,24}?)\b|([\w ]{1,24}?)\s*:)\s*(.+)$")
-_SUFFIX_TAG = re.compile(r"^(.+?)\s+#(\w[\w ]{0,23})\s*$")
+_PREFIX = re.compile(r"^\s*(?:\[([^\]]{1,50})\]|#([\w ]{1,50}?)\b|([^:\n]{1,50}?)\s*:)\s*(.+)$")
+_SUFFIX_TAG = re.compile(r"^(.+?)\s+#(\w[\w ]{0,49})\s*$")
 _SUFFIX_CATEGORY = re.compile(
-    r"^(.+?)\s+(?:for|in|under|in\s+(?:the\s+)?category|category)\s*:?\s+"
-    r"([\w ]{1,24}?)\s*[.!?,;]*$", re.I)
+    r"^(.+?)\s+(?:in\s+(?:the\s+)?category|category|for|in|under)\s*:?\s+"
+    r"([^\n]{1,50}?)\s*[.!?,;]*$", re.I)
 
 
 @dataclass

@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS keywords (
     keyword TEXT NOT NULL,
     PRIMARY KEY (category, keyword)
 );
+CREATE TABLE IF NOT EXISTS notion_categories (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    color TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS corrections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     text TEXT NOT NULL,
@@ -244,6 +248,16 @@ class Store:
         for r in self.db.execute("SELECT category, keyword FROM keywords ORDER BY keyword"):
             out.setdefault(r["category"], []).append(r["keyword"])
         return out
+
+    def category_registry(self) -> list[dict]:
+        return [dict(row) for row in self.db.execute("SELECT name, color FROM notion_categories ORDER BY rowid")]
+
+    def save_categories(self, options: list[dict]) -> None:
+        with self.transaction():
+            for option in options:
+                self.db.execute("INSERT INTO notion_categories VALUES (?, ?) ON CONFLICT(name) "
+                                "DO UPDATE SET color = excluded.color",
+                                (option["name"], option.get("color", "gray")))
 
     def add_correction(self, text: str, category: str) -> None:
         self.db.execute("INSERT INTO corrections (text, category) VALUES (?, ?)", (text, category))
