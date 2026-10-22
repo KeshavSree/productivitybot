@@ -19,6 +19,22 @@ Authorization, disable caching, and secure the origin connection as well as the
 phone-to-distribution connection. A distribution's HTTPS viewer URL alone does
 not secure an HTTP connection from the distribution to its origin.
 
+Alternatively, a trusted IP certificate avoids a custom domain and distribution.
+Let's Encrypt supports these through Certbot 5.4+ with the `shortlived` profile.
+Attach a static IPv4 first. With user approval for the public HTTPS endpoint and
+the certificate subscriber agreement, expose TCP 443 and use HTTP 80 for ACME
+validation. Use an HTTP-only challenge server initially, then request the
+certificate with Certbot's `--webroot`, `--ip-address`, and
+`--preferred-profile shortlived` options. Do not use staging certificates for the
+phone. Substitute the attached IP into `nginx-ip.conf.template` after issuance.
+The renewal service/timer checks twice daily and reloads Nginx after renewal.
+Certificates last six days, so automatic renewal is required. HTTP requests to
+the capture API are redirected, but the Shortcut must use HTTPS from the start
+so its bearer token is never sent over HTTP. Keep port 8080 closed publicly.
+
+References: [IP certificates with Certbot](https://letsencrypt.org/2026/03/11/shorter-certs-certbot),
+[attached static IP pricing](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-static-ip-addresses-in-amazon-lightsail.html).
+
 ## Incident response
 
 Replace these credentials at their issuing services, invalidating the old values:
