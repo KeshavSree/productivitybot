@@ -60,7 +60,7 @@ async def run() -> None:
     tasks = []
     try:
         await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
+        await web.TCPSite(runner, os.getenv("HTTP_HOST", "0.0.0.0"), int(os.getenv("PORT", "8080"))).start()
         log.info("HTTP server ready; phone capture %s", "enabled" if config else "disabled")
         async with bot:
             bot_task = asyncio.create_task(bot.start(token), name="discord")

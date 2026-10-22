@@ -1,0 +1,5 @@
+# Requires a domain/subdomain whose DNS points at the Lightsail static IPv4.
+# Replace this placeholder before installing as /etc/caddy/Caddyfile.
+tara.example.com {
+    reverse_proxy 127.0.0.1:8080
+}

@@ -109,6 +109,10 @@ Alternatives: a free-tier Oracle Cloud VM or any always-on box with
 
 ## Phone capture: Siri and the Lock Screen
 
+For the Railway-to-Lightsail migration, see the
+[Lightsail setup and cutover guide](deploy/lightsail/README.md). It includes the
+systemd service, credential rotation, database transfer, and HTTPS requirements.
+
 New options added to the existing Notion **Category** select property are imported
 automatically at startup and about once per minute while Tara runs. Names and
 colors are cached persistently. New categories work with explicit tags, trailing
