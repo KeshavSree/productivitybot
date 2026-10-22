@@ -20,7 +20,14 @@ SOURCE_PROP = "Charles ID"  # Existing Notion recovery property; not a display n
 
 
 class NotionError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None, code: str | None = None):
+        super().__init__(message)
+        self.status, self.code = status, code
+
+    @property
+    def archived_page(self) -> bool:
+        return (self.status == 400 and self.code == "validation_error"
+                and "can't edit block that is archived" in str(self).casefold())
 
 
 def category_options() -> list[dict]:
@@ -52,7 +59,8 @@ class Notion:
         async with http.request(method, f"{API}{path}", json=json) as resp:
             data = await resp.json()
             if resp.status >= 400:
-                raise NotionError(f"{resp.status} {data.get('code')}: {data.get('message')}")
+                raise NotionError(f"{resp.status} {data.get('code')}: {data.get('message')}",
+                                  status=resp.status, code=data.get("code"))
             return data
 
     # ---- setup -----------------------------------------------------------------

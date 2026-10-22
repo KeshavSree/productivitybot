@@ -106,6 +106,11 @@ HTTPS endpoint before updating the phone Shortcut.
   integration must not be treated as a Lightsail deployment mechanism.
 - Plan an off-instance backup/snapshot schedule. The instance disk survives
   process restarts and code updates, but deleting the instance can remove it.
+- Archived Notion pages are left archived. A task sync rejected specifically
+  because the page is archived is recorded as blocked, preserving its queued
+  revision without issuing the same request every 30 seconds. A new local task
+  edit clears the block and retries; the API reports `sync_status: blocked` while
+  the block remains. No task title or completion state is changed by blocking.
 
 References: [AWS static IP setup](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-create-static-ip.html),
 [AWS HTTPS options](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-tls-ssl-certificates-in-lightsail-https.html),

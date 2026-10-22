@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field
 from rapidfuzz import fuzz
 
 from .classifier import Classifier, Result
-from .notion import Notion
+from .notion import Notion, NotionError
 from .parser import parse, split_tasks
 from .dates import date_mentions, extract_date, task_date
 from .store import Store, Task
@@ -341,6 +341,8 @@ class TaskService:
             return "not_applicable"
         if not self.notion:
             return "local_only"
+        if any(self.store.sync_blocked(t.id, self.store.pending_revision(t.id)) for t in tasks):
+            return "blocked"
         return "pending" if any(self.store.pending_revision(t.id) is not None for t in tasks) else "synced"
 
     async def add_from_text(self, user_id: int, text: str) -> list[Added]:
@@ -358,6 +360,8 @@ class TaskService:
         task = self.store.get(task_id)
         revision = self.store.pending_revision(task_id)
         if not self.notion or not task or revision is None:
+            return False
+        if self.store.sync_blocked(task_id, revision):
             return False
         try:
             if not self._schema_ready:
@@ -387,6 +391,13 @@ class TaskService:
                 self.store._commit()
             self.store.acknowledge(task.id, revision)
             return True
+        except NotionError as exc:
+            if exc.archived_page:
+                self.store.block_sync(task_id, revision, "Notion page is archived")
+                log.warning("Notion sync blocked for task %s: page is archived; leaving it archived", task_id)
+            else:
+                log.exception("Notion sync failed for task %s; kept queued", task_id)
+            return False
         except Exception:
             log.exception("Notion sync failed for task %s; kept queued", task_id)
             return False

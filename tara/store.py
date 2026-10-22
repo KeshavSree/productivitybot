@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS notion_sync (
     task_id INTEGER PRIMARY KEY,
     revision INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS notion_sync_blocked (
+    task_id INTEGER PRIMARY KEY,
+    revision INTEGER NOT NULL,
+    reason TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notion_deletions (
     source_id TEXT PRIMARY KEY,
     page_id TEXT
@@ -152,6 +157,7 @@ class Store:
     def mark_pending(self, task_id: int):
         self.db.execute("""INSERT INTO notion_sync VALUES (?, 1)
             ON CONFLICT(task_id) DO UPDATE SET revision = revision + 1""", (task_id,))
+        self.db.execute("DELETE FROM notion_sync_blocked WHERE task_id = ?", (task_id,))
 
     def source_id(self, task_id: int) -> str:
         instance = self.db.execute("SELECT value FROM metadata WHERE key = 'instance_id'").fetchone()[0]
@@ -174,6 +180,16 @@ class Store:
     def acknowledge(self, task_id: int, revision: int):
         self.db.execute("DELETE FROM notion_sync WHERE task_id = ? AND revision = ?", (task_id, revision))
         self._commit()
+
+    def sync_blocked(self, task_id: int, revision: int | None) -> bool:
+        return self.db.execute("SELECT 1 FROM notion_sync_blocked WHERE task_id = ? AND revision = ?",
+                               (task_id, revision)).fetchone() is not None
+
+    def block_sync(self, task_id: int, revision: int, reason: str) -> None:
+        with self.transaction():
+            if self.pending_revision(task_id) == revision:
+                self.db.execute("INSERT OR REPLACE INTO notion_sync_blocked VALUES (?, ?, ?)",
+                                (task_id, revision, reason))
 
     def close(self):
         self.db.close()
@@ -227,6 +243,7 @@ class Store:
                 self.db.execute("INSERT OR IGNORE INTO notion_deletions VALUES (?, ?)",
                                 (self.source_id(task_id), task.notion_page_id))
             self.db.execute("DELETE FROM notion_sync WHERE task_id = ?", (task_id,))
+            self.db.execute("DELETE FROM notion_sync_blocked WHERE task_id = ?", (task_id,))
             self.db.execute("DELETE FROM notion_title_sync WHERE task_id = ?", (task_id,))
             self.db.execute("DELETE FROM notion_date_sync WHERE task_id = ?", (task_id,))
             self.db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
