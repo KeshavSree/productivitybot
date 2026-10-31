@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tara inbox summaries</title><link rel="stylesheet" href="review.css"></head>
+<body><main><p>TARA / OUTLOOK INBOX</p><h1>Your Inbox, connected.</h1>
+<p>Automatically save visible sender, subject, displayed time, and preview from <strong>ksreekan@purdue.edu</strong> to your separate <strong>Outlook Inbox</strong> database in Notion through Tara on Lightsail.</p>
+<p>Only rows Outlook has loaded are captured. No full bodies or attachments. Matching is approximate: identical rows may merge, and changed previews may appear again.</p>
+<p id="summary" aria-live="polite">Checking connection…</p>
+<section id="setup"><label>One-time Tara pairing code <input id="token" type="password" autocomplete="off"></label>
+<p>Connecting allows Tara to save these Inbox details locally and send them to your Outlook Inbox database. Your existing queue is kept.</p>
+<button id="connect">Connect and sync automatically</button></section>
+<p>Once connected, just open Outlook's main Inbox. Sync resumes after browser restarts and retries automatically when offline. No daily buttons or Terminal.</p>
+<p id="result" role="status"></p>
+<details><summary>Advanced settings and diagnostics</summary>
+<pre id="status"></pre><button id="refresh">Refresh status</button>
+<label>Exact approved mailbox address <input id="mailbox" type="text" autocomplete="off" value="ksreekan@purdue.edu"></label>
+<label>Capture mode <select id="mode"><option value="local-preview">Local preview only — no network transfer</option><option value="notion-sync">Automatic Notion sync — requires separate approval</option></select></label>
+<label>Approved email Notion data source ID (Notion mode only) <input id="destination" type="text" value="dc3f962c-b057-457e-91b6-e7b1d94a6db2" readonly></label>
+
+<label><input id="confirm" type="checkbox"> I approve capture and local storage for this mailbox. If I select Notion sync, I also approve transmission to the specified destination.</label>
+<p>To move a local-preview queue to Notion: enter the approved destination and pairing code, confirm consent, and prepare below. Preparation preserves every queued snapshot and pauses capture; it sends no email. Inspect status, then use Enable separately when live transfer is approved.</p>
+<button id="prepare" disabled>Prepare destination — keep queue</button> <button id="cancelPrepare" disabled>Cancel destination preparation</button>
+<button id="resetPair">Reset pairing — keep queue</button>
+<button id="enable" disabled>Enable automatic sync</button> <button id="stop">Pause capture</button>
+<p>Pending summaries persist on this device until synced or cleared. Enabled capture resumes after browser restart. Offline summaries retry automatically. The prepared transition preserves the same mailbox’s local-preview queue, fingerprints, and provenance. Cancel preparation to keep the original queue paused. Other mailbox/destination changes are refused without deleting data. Do not use Clear local capture data to switch modes.</p>
+<button id="preview">Show up to 100 queued summaries</button><div id="messages"></div>
+<label><input id="confirmClear" type="checkbox"> Discard queued text and local deduplication history.</label><button id="clear">Clear local capture data</button>
+</details>
+<script src="automatic.js"></script></main></body></html>

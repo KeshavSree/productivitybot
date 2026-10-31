@@ -177,3 +177,31 @@ Tests cover the parser, classifier, a fake Notion API, and the Discord component
 ## Limits of this version
 - Ticking **Done** in Notion doesn't sync back to Discord's `/list` (Discord → Notion only).
 - Only the first 25 tasks show in a menu (Discord's limit); `/list category` narrows it.
+
+## Outlook inbox summaries (hosted, opt-in)
+
+The v0.4.2 extension captures sender, subject, displayed time and preview from
+rendered main Inbox rows. A dedicated authenticated API on Tara durably queues
+these summaries for a separate Notion email database. One-time pairing survives
+browser restarts; offline uploads and Notion delivery retry automatically. No
+Terminal or localhost helper is required for daily use.
+
+The hosted version is deployed on Lightsail and live delivery has been verified.
+Existing queued snapshots are preserved through destination preparation. First
+seen records service receipt time; Outlook's displayed time remains separate.
+
+Coverage is partial: full bodies and unloaded messages are excluded. Deduplication
+uses summary fingerprints rather than verified message IDs; identical summaries
+may merge and changed summaries may appear again.
+
+See [hosted setup, approval boundaries, and recovery](docs/outlook-hosted-sync.md).
+
+## Assignment imports and due-today routing
+
+The optional [Gradescope importer](docs/gradescope-import.md) polls configured
+courses and adds assignments with due dates to the existing task board. It
+deduplicates by course and assignment ID, preserves user edits, and defers entries
+with missing deadlines. Private session configuration is required.
+
+[Due-today routing](docs/today-routing.md) automatically moves unfinished tasks
+due today into the Today category using code and the configured task timezone.

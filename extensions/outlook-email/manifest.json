@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Tara \u00b7 Outlook Inbox Mirror",
+  "version": "0.4.2",
+  "description": "Partial rendered-inbox summary capture with local preview and opt-in Notion sync. No full bodies or complete mailbox coverage.",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "action": {
+    "default_title": "Open email mirror"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://16.58.136.14"
+  },
+  "minimum_chrome_version": "120",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://outlook.cloud.microsoft/mail/*"
+      ],
+      "js": [
+        "capture-core.js",
+        "observe.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "optional_host_permissions": [
+    "https://16.58.136.14/*"
+  ]
+}

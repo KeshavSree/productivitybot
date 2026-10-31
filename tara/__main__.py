@@ -10,11 +10,14 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 from .api import CaptureConfig, create_app
+from .email_api import EmailConfig, install_email_api
 from .bot import Tara, env_ids, env_int
 from .core import TaskService
 from .notion import Notion
 from .store import Store
 from .siri_log import siri_worker
+from .gradescope import GradescopeConfig, gradescope_worker
+from .today import route_today
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +31,10 @@ async def sync_worker(service: TaskService, interval: float = 30):
         except Exception:
             log.exception("Background sync failed; will retry")
         try:
+            await route_today(service)
+        except Exception:
+            log.warning("Due-today routing failed; will retry", exc_info=False)
+        try:
             await asyncio.wait_for(service.sync_requested.wait(), timeout=interval)
         except asyncio.TimeoutError:
             pass
@@ -38,6 +45,7 @@ async def run() -> None:
     if not token:
         raise ValueError("DISCORD_TOKEN is not set. Copy .env.example to .env and fill it in.")
     config = CaptureConfig.from_env()
+    gradescope_config = GradescopeConfig.from_env()
     notion = None
     if os.getenv("NOTION_TOKEN") and os.getenv("NOTION_DATABASE_ID"):
         notion = Notion(os.environ["NOTION_TOKEN"], os.environ["NOTION_DATABASE_ID"])
@@ -52,7 +60,9 @@ async def run() -> None:
         trigger = "t"  # Migrate older Railway settings without a dashboard edit.
     bot = Tara(service, env_int("TASK_CHANNEL_ID"), env_ids("ALLOWED_USER_IDS"), env_int("GUILD_ID"),
                trigger)
-    runner = web.AppRunner(create_app(service, config), access_log=None, shutdown_timeout=15)
+    app = create_app(service, config)
+    install_email_api(app, EmailConfig.from_env(), Path(os.getenv("DATA_DIR", "./data")) / "email.sqlite3")
+    runner = web.AppRunner(app, access_log=None, shutdown_timeout=15)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -68,6 +78,8 @@ async def run() -> None:
             siri_task = asyncio.create_task(siri_worker(bot, service), name="siri-log")
             stop_task = asyncio.create_task(stop.wait(), name="shutdown")
             tasks = [bot_task, sync_task, siri_task, stop_task]
+            if gradescope_config:
+                tasks.append(asyncio.create_task(gradescope_worker(service, gradescope_config), name="gradescope"))
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             if bot_task in done:
                 await bot_task  # Fail visibly on invalid Discord credentials/startup errors.

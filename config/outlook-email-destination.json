@@ -1,0 +1,7 @@
+{
+  "name": "Outlook Inbox",
+  "data_source_id": "dc3f962c-b057-457e-91b6-e7b1d94a6db2",
+  "database_id": "50ae9e86-56fe-4c82-b5c6-bccfb3a1701e",
+  "url": "https://app.notion.com/p/50ae9e8656fe4c82b5c6bccfb3a1701e?pvs=204",
+  "note": "Non-secret reference only. Does not enable capture or configure credentials. Use data_source_id for EMAIL_NOTION_DATA_SOURCE_ID."
+}
