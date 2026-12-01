@@ -295,3 +295,24 @@ async def test_gate_failure_defers_saved_predeployment_tag(tmp_path, history, mo
         monkeypatch.setattr(worker, 'is_task', note)
         await processor.process(p, 60)
         assert db.row('p1')['gate'].endswith(':note') and not board.writes
+
+
+async def test_packaged_spam_gate_skips_ratings(tmp_path, history):
+    p = page(title='asdlkfas')
+    board, provider = Board([p]), Provider()
+    with worker.closing(Ledger(tmp_path/'db')) as db:
+        processor = TaskRatings(board, history, provider, db)
+        assert await processor.process(p, 0) == ('note', None)
+        assert db.row('p1')['gate'] == worker.GATE_VERSION + ':note'
+    assert not provider.asked and not board.writes
+
+
+@pytest.mark.parametrize('title', ['Mtg w Priya', 'Nginx config cleanup', '会議の準備'])
+def test_noise_filter_defers_meaningful_titles(title):
+    from tara.task_noise import is_noise, packaged_model
+    assert not is_noise(title, packaged_model())
+
+
+async def test_positive_rule_still_bypasses_noise_filter():
+    from tara.task_gate import is_task
+    assert await is_task('test asdfasdf')

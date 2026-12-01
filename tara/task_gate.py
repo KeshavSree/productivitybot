@@ -4,6 +4,8 @@ import json
 import re
 import sys
 
+from .task_noise import is_noise, packaged_model
+
 ACTIONS = frozenset("""
     add answer apply arrange ask attend book bring build buy call change check choose clean collect compare complete
     configure confirm contact create decide delete deliver design do draft email evaluate file fill find finish fix
@@ -18,7 +20,7 @@ DELIVERABLES = frozenset("""
 """.split())
 LINK = re.compile(r'(?:https?://|www\.)\S+|\b[a-z0-9-]+\.(?:app|com|org|net|io)\b(?:/\S*)?', re.I)
 HYPOTHETICAL = re.compile(r'^(what if|imagine|maybe|i wonder|idea\b)')
-GATE_VERSION = 'deberta-large-cf44676-overlap-v1'
+GATE_VERSION = 'deberta-large-cf44676-noise-v2'
 
 
 def rule_decision(title):
@@ -33,6 +35,8 @@ async def is_task(title):
     decision = rule_decision(title)
     if decision is not None:
         return decision
+    if is_noise(title, packaged_model()):
+        return False
     # Isolate large temporary arrays and release them as soon as this title is scored.
     env = {'PYTHONPATH': '/opt/tara/task-gate/runtime', 'PYTHONDONTWRITEBYTECODE': '1',
            'OPENBLAS_NUM_THREADS': '1', 'OMP_NUM_THREADS': '1', 'RAYON_NUM_THREADS': '1'}

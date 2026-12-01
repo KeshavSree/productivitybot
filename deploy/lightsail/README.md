@@ -138,8 +138,9 @@ References: [AWS static IP setup](https://docs.aws.amazon.com/lightsail/latest/u
 
 The rating worker classifies each eligible title before homework handling, ensemble
 planning or a saved rating write. A sole positive or negative rule decides locally.
-Both matching rules, or neither matching, send the title to a short-lived CPU
-subprocess on Lightsail. The child reads JSON on stdin and returns a binary result.
+When both rules match or neither does, the worker checks for random typing with
+the bundled character model in `tara/task_gate_noise.json.gz`. Titles that pass
+that filter go to the short-lived DeBERTa CPU subprocess on Lightsail. The child reads JSON on stdin and returns a binary result.
 It does not need network access or provider credentials. A failure defers the job.
 The SQLite rating ledger records the decision for that input and gate version.
 Editing a previously skipped note into a task makes it eligible on the next scan.
