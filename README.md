@@ -1,8 +1,23 @@
 # Tara
 
-Tara turns quick captures into categorized tasks on a Notion board. Press **Control–Shift–Space** on macOS, dictate to Siri, or type `t cs 373: submit lab tomorrow` in Discord. The Lightsail worker saves the task, assigns its category, and syncs its due date to Notion.
+Tara captures tasks throughout the day and keeps them organized on a Notion board. An AWS Lightsail worker handles capture, imports, and classification.
 
-Gradescope assignments with deadlines go to the same board. Unfinished tasks due today move to **Today**. The Outlook extension mirrors visible inbox rows to a separate email database. [Gradescope](docs/gradescope-import.md) · [Today routing](docs/today-routing.md) · [Outlook](docs/outlook-hosted-sync.md)
+## Access
+
+| Where | How to use Tara |
+| --- | --- |
+| Siri on iPhone | Say “Siri, Tara,” then dictate a task. The Shortcut sends the text and returns a confirmation. [Shortcut setup](docs/phone-capture.md#2-build-one-shortcut-named-tara) |
+| Discord bot | DM Tara, use `/add`, or type `t` followed by a task in a server channel. Use `/list` to move or finish tasks. |
+| Mac hotkey | Press **Control–Shift–Space** from any app, type a task, and press **Return** to submit. [Mac app](macos/TaraCapture) |
+
+## Task board
+
+For example, `cs 373: submit lab tomorrow` creates **Submit lab** in **CS 373** with tomorrow’s date. Without an explicit category, Tara uses keywords and a classifier that learns from corrections. Uncertain tasks land in **Inbox**. When an unfinished task is due today, Tara moves it to **Today**. [Due-date routing](docs/today-routing.md)
+
+## Automatic imports
+
+- **Gradescope** adds assignments from configured courses to the task board with their deadlines. Tara defers assignments that lack a due date and uses assignment IDs to prevent duplicates. [Gradescope setup](docs/gradescope-import.md)
+- **Outlook** mirrors the sender, subject, displayed time, and preview from visible main Inbox rows into a separate Notion email database. After pairing, capture runs while the inbox is open. [Outlook setup](docs/outlook-hosted-sync.md)
 
 ## Task classification
 
@@ -39,4 +54,4 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-To run the worker, configure `DISCORD_TOKEN` in a local `.env` and run `python -m tara`. Set `NOTION_TOKEN` and `NOTION_DATABASE_ID` to sync to a development board. [Environment settings](.env.example) · [macOS capture](macos/TaraCapture) · [Siri setup](docs/phone-capture.md) · [Lightsail operations](deploy/lightsail/README.md)
+To run the worker, configure `DISCORD_TOKEN` in a local `.env` and run `python -m tara`. Set `NOTION_TOKEN` and `NOTION_DATABASE_ID` to sync to a development board. [Environment settings](.env.example) · [Lightsail operations](deploy/lightsail/README.md)
