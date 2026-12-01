@@ -1,0 +1,43 @@
+"""Authored minimal contrasts for directional testing, kept separate from the 85 personal titles."""
+PAIRS = [
+    ("Replace the clasp on the binocular case", "The clasp on the binocular case keeps sticking"),
+    ("Decide whether to rent or buy a violin", "Renting vs buying a violin"),
+    ("Would you check when the ferry stops running?", "What if the ferry ran all night?"),
+    ("Review the climbing plan at https://example.org/climb", "https://example.org/climb"),
+    ("Watch this before Thursday’s rehearsal: https://example.org/piece", "Cool performance: https://example.org/piece"),
+    ("Prepare a one-page exhibit guide", "Some parallels between exhibits and storytelling"),
+    ("Filing deadline: submit the census worksheet Friday", "Census worksheets used to be printed on blue paper"),
+    ("Replace cracked plant pots", "I already replaced the cracked plant pots"),
+    ("Book an appointment with the piano tuner", "No need to book the piano tuner anymore"),
+    ("Note to self: pack the tent poles", "Note: the tent poles are heavier than I expected"),
+    ("Call the garden center about winter hours", "I wonder if garden centers get busier in winter"),
+    ("Please check the label on the kiln", "A quote I liked: ‘check the label twice’"),
+    ("Tonight: volunteer shift at the planetarium, 6–8", "Planetarium volunteer programs as a research theme"),
+    ("Send the gallery the signed release", "The gallery sent me a signed release yesterday"),
+    ("Reminder to cancel my canoe reservation", "Cancellation policy for canoe rentals — reference"),
+    ("Attach a map export button to the route editor", "What if maps could remember where we wanted to go?"),
+    ("Figure out which projector fits the shelf", "Projectors and the aesthetics of empty rooms"),
+    ("For Friday, I owe Mira a draft of the tasting menu", "Mira’s tasting menu was great on Friday"),
+    ("Ask the librarian about the scan fee", "Librarian’s explanation of scan fees, for reference"),
+    ("Swap the lighting and sound slots in the rehearsal plan", "Lighting vs sound in the rehearsal plan"),
+]
+
+# Authored after the first stress-test results to exercise conflicts between cues.
+CONFLICT_PAIRS = [
+    ('Compare annual vs monthly transit passes', 'Annual vs monthly transit passes'),
+    ('What if the power fails? Draft a contingency plan.', 'What if the power never failed?'),
+    ('Read the notes from the safety meeting', 'Notes from the safety meeting'),
+    ('I still need to update the address book', 'I already updated the address book'),
+    ('File the inspection report', 'I filed the inspection report on Monday'),
+    ('Send the owner a link to the manual', 'A sentence from the manual: “send the owner a link”'),
+    ('Add the ceiling leak to the repair list', 'The repair list has a note about the ceiling leak'),
+    ('Figure out whether to order A vs B', 'A vs B: cost comparison, for reference'),
+    ('Please register for the afternoon workshop', 'I just registered for the afternoon workshop'),
+    ('I have to follow up on the missed appointment', 'An observation about the missed appointment'),
+    ('Renew the canceled membership with the co-op', 'No longer need to renew the co-op membership'),
+    ('Try the recipe at https://example.org/cookies', 'https://example.org/cookies'),
+    ('The back door stopped latching. Arrange a repair.', 'The back door stopped latching again.'),
+    ('Reminder to give Ren feedback', 'Positive feedback from Ren, saved for my records'),
+    ('Should I replace the battery? Get a quote.', 'What if batteries lasted twice as long?'),
+    ('On Saturday I am scheduled to staff the ticket booth', 'Story idea: someone staffs the ticket booth on Saturday'),
+]

@@ -267,14 +267,14 @@ class TaskService:
                           [a.task for a in added] + completed, added)
 
     async def handle_text(self, user_id: int, text: str, request_id: str | None = None,
-                          *, sync: bool = True, speech: bool = False) -> TextResult:
+                          *, sync: bool = True, speech: bool = False, add_only: bool = False) -> TextResult:
         key = (user_id, request_id) if request_id else (user_id, object())
         lock = self._capture_locks.setdefault(key, asyncio.Lock())
         async with lock:
-            return await self._handle_text(user_id, text, request_id, sync=sync, speech=speech)
+            return await self._handle_text(user_id, text, request_id, sync=sync, speech=speech, add_only=add_only)
 
     async def _handle_text(self, user_id: int, text: str, request_id: str | None,
-                           *, sync: bool, speech: bool) -> TextResult:
+                           *, sync: bool, speech: bool, add_only: bool) -> TextResult:
         """Commit the task changes and receipt before performing any remote work.
 
         There is deliberately no await inside this transaction: both entrances share
@@ -302,7 +302,13 @@ class TaskService:
                     raise CaptureConflict("request_id was already used for different text")
                 result = TextResult.from_receipt(receipt[1])
             else:
-                if decision and decision.status == "pending":
+                if add_only:
+                    added = self._add_local(user_id, text)
+                    tasks = [item.task for item in added]
+                    result = TextResult("added" if tasks else "empty",
+                                        f"Added {len(tasks)} task(s)." if tasks else "Enter a task title.",
+                                        tasks, added)
+                elif decision and decision.status == "pending":
                     result = TextResult("pending", "I couldn't safely interpret that. Reply to my Discord message with what you meant.")
                 else:
                     result = self._handle_local(user_id, decision.text if decision else text,

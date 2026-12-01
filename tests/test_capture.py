@@ -127,3 +127,26 @@ def test_environment_configuration(monkeypatch):
     assert CaptureConfig.from_env().user_id == 42
     with pytest.raises(ValueError):
         CaptureConfig('short', 42)
+
+
+async def test_mac_capture_only_adds_and_isolates_phone_receipts():
+    import hashlib
+    mac_key = 'synthetic-mac-key'
+    service = TaskService(Store(':memory:'), None)
+    cfg = CaptureConfig(TOKEN, 42, hashlib.sha256(mac_key.encode()).hexdigest())
+    payload = {'text': 'Finished reading', 'request_id': 'same-request'}
+    headers = {'Authorization': 'Bearer ' + mac_key}
+    try:
+        async with TestClient(TestServer(create_app(service, cfg))) as client:
+            assert (await client.post('/capture', json=payload, headers=headers)).status == 401
+            assert (await client.post('/text', json=payload, headers=HEADERS)).status == 401
+            for replay in (False, True):
+                response = await client.post('/text', json=payload, headers=headers)
+                body = await response.json()
+                assert response.status == 200 and body['action'] == 'added' and body['replayed'] is replay
+            assert len(service.store.open_tasks(42)) == 1
+            assert not service.store.pending_siri()
+            phone = await client.post('/capture', json={**payload, 'text': 'never mind'}, headers=HEADERS)
+            assert (await phone.json())['action'] == 'cancelled'
+    finally:
+        service.store.close()

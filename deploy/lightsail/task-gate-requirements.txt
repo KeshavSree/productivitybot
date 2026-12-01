@@ -1,0 +1,4 @@
+# Private --target runtime directory for the isolated CPU subprocess.
+# NumPy and SciPy are already supplied by Tara's scikit-learn environment.
+safetensors==0.5.2
+tokenizers==0.21.0

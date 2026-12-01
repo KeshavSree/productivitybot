@@ -241,7 +241,7 @@ async def test_groq_request_is_structured_and_bounded(monkeypatch):
             return Response()
 
     monkeypatch.setattr(module.aiohttp, "ClientSession", Session)
-    result = await GroqCorrector("fake-key").propose("buy milk", {})
+    result = await GroqCorrector("fake-key").propose("buy milk", {"categories": []})
     assert result["decision"] == "unchanged"
     assert seen["timeout"].total == 5
     assert seen["json"]["response_format"]["json_schema"]["strict"]

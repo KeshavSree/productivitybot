@@ -19,6 +19,16 @@ DATE_PROP = "Date"
 SOURCE_PROP = "Charles ID"  # Existing Notion recovery property; not a display name.
 
 
+def property_text(props, name, kind='rich_text'):
+    return ''.join(x.get('plain_text', x.get('text', {}).get('content', ''))
+                   for x in props.get(name, {}).get(kind, []))
+
+
+def active_task(page):
+    return (not page.get('archived') and not page.get('in_trash')
+            and page.get('properties', {}).get(DONE_PROP, {}).get('checkbox') is False)
+
+
 class NotionError(RuntimeError):
     def __init__(self, message: str, status: int | None = None, code: str | None = None):
         super().__init__(message)

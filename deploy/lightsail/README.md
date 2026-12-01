@@ -114,6 +114,8 @@ HTTPS endpoint before updating the phone Shortcut.
 
 ## Operations
 
+The project Mac has AWS CLI v2 configured with the `tara-deploy` profile for `us-east-2`. To renew its temporary session, run `aws login --profile tara-deploy`. Verify the deployment target with `aws lightsail get-instance --instance-name tara-worker --profile tara-deploy --query 'instance.[name,publicIpAddress,state.name]'`. For releases, use the temporary instance certificate and verify the SSH host keys returned by Lightsail. The worker runs independently of the Mac’s CLI session. [AWS CLI login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html) · [Lightsail instance access](https://docs.aws.amazon.com/cli/latest/reference/lightsail/get-instance-access-details.html)
+
 - Logs: `sudo journalctl -u tara -n 100 --no-pager`.
 - Restart: `sudo systemctl restart tara`.
 - Update code: fetch the intended commit, install dependencies, then restart;
@@ -131,3 +133,67 @@ HTTPS endpoint before updating the phone Shortcut.
 References: [AWS static IP setup](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-create-static-ip.html),
 [AWS HTTPS options](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-tls-ssl-certificates-in-lightsail-https.html),
 [Caddy installation](https://caddyserver.com/docs/install#debian-ubuntu-raspbian).
+
+## Task gate for Capability and Risk
+
+The rating worker classifies each eligible title before homework handling, ensemble
+planning or a saved rating write. A sole positive or negative rule decides locally.
+Both matching rules, or neither matching, send the title to a short-lived CPU
+subprocess on Lightsail. The child reads JSON on stdin and returns a binary result.
+It does not need network access or provider credentials. A failure defers the job.
+The SQLite rating ledger records the decision for that input and gate version.
+Editing a previously skipped note into a task makes it eligible on the next scan.
+Existing manual or published tags retain their normal terminal handling.
+
+The gate uses two read-only public files from
+`MoritzLaurer/deberta-v3-large-zeroshot-v2.0` at revision
+`cf44676c28ba7312e5c5f8f8d2c22b3e0c9cdae2`. Place them in
+`/opt/tara/task-gate/cf44676/` and verify SHA-256 before activation.
+
+| File | SHA-256 |
+| --- | --- |
+| model.safetensors | 2031ec34340911b2cecf4f95f5e24db91b2a5d7ea0fa1e704e9cd6d61585e477 |
+| tokenizer.json | 05402ffae6dd382a8491b1d29bfc139bec5d332662e86a026f433ce54c25c202 |
+
+Install the two wheels listed in `task-gate-requirements.txt` with
+`/opt/tara/venv/bin/python -m pip install --only-binary=:all: --no-deps --target /opt/tara/task-gate/runtime -r deploy/lightsail/task-gate-requirements.txt`.
+Keep these directories root-owned and readable by the service. The CPU implementation
+uses Tara's existing NumPy and SciPy, reads the original weights one matrix at a
+time, and averages the same three pairs of entailment scores as the benchmark.
+Tara's downstream ratings ensemble still uses its configured OpenAI Decisions connection.
+
+### Notion task-rating trigger
+
+Tara accepts `page.created` and `page.properties_updated` at
+`POST /webhooks/notion/task-ratings`. Configure the existing task board connection
+with those two subscriptions and the worker's public HTTPS address. The systemd
+settings `TARA_RATING_WORKSPACE`, `TARA_RATING_INTEGRATION` and
+`TARA_RATING_SOURCE` identify the workspace, connection and board data source.
+For the integration, use the webhook payload’s authenticated `integration_id`.
+The `/users/me` endpoint returns a separate bot-user ID. The existing Notion
+database setting identifies the board.
+
+Start with `TARA_RATING_TRIGGER=parallel` during enrollment. An operator opens a
+short enrollment window in the private `DATA_DIR/rating-webhooks/events.sqlite3`
+store by setting `enrollment.armed_until` to a Unix deadline while
+`trusted=0 AND token IS NULL`. The first verification request stores a candidate.
+Submit it privately in the connection's **Verify subscription** dialog. Set
+`enrollment.trusted=1, armed_until=0` only after Notion confirms verification.
+The candidate doubles as the signing key. Exclude it from diagnostics and
+protect the store and its backups as credentials.
+
+During acceptance testing, put only the disposable test card's dashed page ID in
+`enrollment.trial_page` so polling cannot supply its ratings. Verify that creating
+the blank card leaves both tags empty, naming it triggers a rating, and Tara's
+own tag edit does not trigger a second rating. Use `receipts` and `outcomes` for
+event and rating counts. Restore the trial field to NULL and trash the test card.
+After this live check, switch to `TARA_RATING_TRIGGER=webhook`, reload systemd,
+restart Tara, and verify its health and webhook-mode startup marker.
+
+In webhook mode each accepted event commits to a local SQLite queue before the
+HTTP acknowledgement. Repeated event IDs are idempotent. Multiple edits to one
+page defer its read until eight seconds after the latest accepted edit. Tara
+reads the current page, applies the existing task gate and rating rules, and
+recovers outstanding work from disk after restarts. There is no periodic Notion
+rating scan in this mode. To roll back the trigger, select `parallel` and restart
+the service with the same data directory.

@@ -1,5 +1,8 @@
 """Runs the service against a fake Notion API served locally by aiohttp."""
 
+import copy
+from datetime import datetime, timezone
+
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -26,6 +29,7 @@ class FakeNotion:
         app.router.add_patch("/v1/databases/{id}", self.patch_db)
         app.router.add_post("/v1/databases/{id}/query", self.query_db)
         app.router.add_post("/v1/pages", self.create_page)
+        app.router.add_get("/v1/pages/{id}", self.get_page)
         app.router.add_patch("/v1/pages/{id}", self.patch_page)
         return app
 
@@ -33,6 +37,8 @@ class FakeNotion:
         assert req.headers["Authorization"] == "Bearer secret"
         self.db = await req.json()
         self.db["id"] = "db1"
+        for prop in self.db['properties'].values():
+            prop['type'] = next(iter(prop))
         return web.json_response(self.db)
 
     async def get_db(self, req):
@@ -40,11 +46,18 @@ class FakeNotion:
 
     async def patch_db(self, req):
         body = await req.json()
+        for prop in body['properties'].values():
+            prop['type'] = next(iter(prop))
         self.db["properties"].update(body["properties"])
         return web.json_response(self.db)
 
     async def query_db(self, req):
         body = await req.json()
+        if 'and' in body.get('filter', {}):
+            cutoff = datetime.fromisoformat(body['filter']['and'][0]['created_time']['on_or_after'])
+            pages = [self.page_response(pid) for pid in self.pages]
+            return web.json_response({'results':[p for p in pages if datetime.fromisoformat(p['created_time']) >= cutoff
+                                                 and not p['properties']['Done']['checkbox']], 'has_more':False})
         source_id = body["filter"]["rich_text"]["equals"]
         results = [{"id": pid} for pid, page in self.pages.items()
                    if page["properties"].get("Charles ID", {}).get("rich_text", [{}])[0]
@@ -57,10 +70,23 @@ class FakeNotion:
         body = await req.json()
         pid = f"page{len(self.pages) + 1}"
         self.pages[pid] = body
+        body['created_time'] = datetime.now(timezone.utc).isoformat()
         if self.lose_create_response:
             self.lose_create_response = False
             return web.json_response({"code": "service_unavailable", "message": "response lost"}, status=503)
         return web.json_response({"id": pid})
+
+    def page_response(self, pid):
+        data = copy.deepcopy(self.pages[pid])
+        data['id'] = pid
+        for name, prop in self.db['properties'].items():
+            kind = prop['type']
+            if kind in ('checkbox','select'):
+                data['properties'].setdefault(name, {kind:False if kind=='checkbox' else None})
+        return data
+
+    async def get_page(self, req):
+        return web.json_response(self.page_response(req.match_info['id']))
 
     async def patch_page(self, req):
         if self.fail_patch:
@@ -85,6 +111,32 @@ async def fake(monkeypatch):
 
 def cat(page):
     return page["properties"]["Category"]["select"]["name"]
+
+
+async def test_capture_and_sync_then_write_only_the_rating(fake, tmp_path):
+    from tara.rating_model import History
+    from tara.task_ratings import Ledger, CAPABILITY, RISK, TaskRatings, ensure_tag_schema
+
+    notion = Notion('secret')
+    store, ledger = Store(':memory:'), Ledger(tmp_path/'ratings.db')
+    try:
+        await notion.create_board('synthetic-parent')
+        await ensure_tag_schema(notion)
+        service = TaskService(store, notion)
+        since = ledger.since('db1',datetime.now(timezone.utc))
+        captured = await service.handle_text(42,'do cs 373 hw 2','synthetic-event',sync=False)
+        assert captured.action == 'added' and not fake.pages
+        assert await service.sync_pending() == 1
+        before = copy.deepcopy(fake.pages['page1']['properties'])
+        assert CAPABILITY not in before and RISK not in before
+        ratings = TaskRatings(notion, History((),(), 'unused-for-homework'), None, ledger)
+        await ratings.scan(since)
+        assert fake.pages['page1']['properties'] == {**before, CAPABILITY:{'select':{'name':'3 - Agent-Assisted Manual'}}, RISK:{'select':{'name':'3 - High Risk'}}}
+        assert not store.get(captured.tasks[0].id).done
+    finally:
+        await notion.close()
+        ledger.close()
+        store.close()
 
 
 async def test_corrected_title_updates_same_page_and_retries(fake):

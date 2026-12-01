@@ -205,3 +205,28 @@ with missing deadlines. Private session configuration is required.
 
 [Due-today routing](docs/today-routing.md) automatically moves unfinished tasks
 due today into the Today category using code and the configured task timezone.
+
+## Informational task tags
+
+Enabled November 30, 2026 on Lightsail’s `tara-worker` in `us-east-2`. The deployed worker verified the task board schema, passed a live Luna check with synthetic input, and completed its first live board scan. The public capture health check passed after restart.
+
+Tara fills two informational selects on each eligible task. The classifier writes both together, and task capture returns independently.
+
+| Score | Capability | Risk |
+| --- | --- | --- |
+| 1 | 1 - Autonomous | 1 - Low Risk |
+| 2 | 2 - Human-Assisted Autonomous | 2 - Medium Risk |
+| 3 | 3 - Agent-Assisted Manual | 3 - High Risk |
+| 4 | 4 - Physical | |
+
+In webhook mode the worker handles page creations and property edits on the task board. It checks Task, Category and Done, skips blank or completed cards, and preserves existing ratings and subsequent manual edits. On activation the worker can add missing **Capability** and **Risk** selects. New rating values become available as they are used. [Notion select properties](https://developers.notion.com/reference/page-property-values#select)
+
+For each eligible task, the worker prepares 70 historical samples, retrieves 12 labeled examples per sample, blends logistic regression and Luna votes equally, and stops once both nested modes are fixed. A tie selects the higher rating. The benchmark’s homework rule assigns capability 3 and risk 3 locally. The fingerprint and received votes are saved in `DATA_DIR/task-ratings.sqlite3`. This keeps the plan stable on retry and lets a failed Notion update reuse the completed rating. The worker rechecks title, category, board membership and controls before each new Luna call and before publishing. A simultaneous Notion edit can still race the final update. [Classifier evaluation](docs/classifier-inference-cost-2026-11-29.md)
+
+To prepare the private history locally, run the following from the project directory.
+
+```sh
+.venv/bin/python -m scripts.prepare_task_rating_history data/labeling/tara-interaction-risk-proposed.csv data/labeling/runtime/task-rating-history.csv
+```
+
+For an approved rollout, provision this owner-readable CSV as `/var/lib/tara/task-rating-history.csv` on the existing Lightsail worker. Set `TARA_RATING_HISTORY` to that path and provision `OPENAI_API_KEY` through the service’s private secret configuration. Then restart Tara with its existing task-board Notion connection. The CSV contains IDs, titles, board categories, and interaction/risk labels. Each Decisions request sends the eligible task’s title and board category plus 12 labeled historical titles and categories. Confirm the historical examples are approved for ongoing use before enabling classification. Keep the CSV and credentials outside source control. The Luna worker takes precedence over the earlier `AUTOMATION_ASSESSMENT_CONFIG` classifier when both are configured.

@@ -62,6 +62,15 @@ async def run() -> None:
                trigger)
     app = create_app(service, config)
     install_email_api(app, EmailConfig.from_env(), Path(os.getenv("DATA_DIR", "./data")) / "email.sqlite3")
+    hooks = None
+    if mode := os.getenv('TARA_RATING_TRIGGER'):
+        from .rating_webhooks import RatingHooks, ROUTE
+        if not notion or not os.getenv('TARA_RATING_HISTORY'):
+            raise ValueError('Task webhooks require the configured task board and rating history')
+        hooks = RatingHooks(Path(os.getenv('DATA_DIR', './data')), notion.database_id,
+                            os.environ['TARA_RATING_SOURCE'], os.environ['TARA_RATING_INTEGRATION'],
+                            os.environ['TARA_RATING_WORKSPACE'], mode)
+        app.router.add_post(ROUTE, hooks.handle)
     runner = web.AppRunner(app, access_log=None, shutdown_timeout=15)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -78,6 +87,17 @@ async def run() -> None:
             siri_task = asyncio.create_task(siri_worker(bot, service), name="siri-log")
             stop_task = asyncio.create_task(stop.wait(), name="shutdown")
             tasks = [bot_task, sync_task, siri_task, stop_task]
+            if rating_history := os.getenv("TARA_RATING_HISTORY"):
+                from .task_ratings import task_rating_worker
+                tasks.append(asyncio.create_task(task_rating_worker(
+                    service, rating_history, Path(os.getenv("DATA_DIR", "./data")), hooks
+                ), name="task-ratings"))
+            elif assessment_config := os.getenv("AUTOMATION_ASSESSMENT_CONFIG"):
+                from .automation_assessment import assessment_worker
+                tasks.append(asyncio.create_task(assessment_worker(
+                    service, assessment_config,
+                    Path(os.getenv("DATA_DIR", "./data")) / "automation-assessments.sqlite3"
+                ), name="automation-assessment"))
             if gradescope_config:
                 tasks.append(asyncio.create_task(gradescope_worker(service, gradescope_config), name="gradescope"))
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -95,6 +115,8 @@ async def run() -> None:
         await asyncio.gather(*tasks, return_exceptions=True)
         if not bot.is_closed():
             await bot.close()
+        if hooks is not None:
+            hooks.close()
         if notion:
             await notion.close()
         store.close()

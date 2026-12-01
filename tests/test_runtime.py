@@ -41,7 +41,8 @@ class FakeBot:
 def runtime_env(monkeypatch, tmp_path):
     FakeBot.instances = []
     monkeypatch.setattr(runtime, 'Tara', FakeBot)
-    for name in ('NOTION_TOKEN', 'NOTION_DATABASE_ID', 'ALLOWED_USER_IDS', 'TASK_CHANNEL_ID', 'GUILD_ID'):
+    for name in ('NOTION_TOKEN', 'NOTION_DATABASE_ID', 'ALLOWED_USER_IDS', 'TASK_CHANNEL_ID', 'GUILD_ID',
+                 'TARA_RATING_HISTORY', 'AUTOMATION_ASSESSMENT_CONFIG'):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv('DISCORD_TOKEN', 'fake-discord-token')
     monkeypatch.setenv('DATA_DIR', str(tmp_path))
@@ -50,8 +51,29 @@ def runtime_env(monkeypatch, tmp_path):
     monkeypatch.setenv('CAPTURE_USER_ID', '42')
 
 
-async def test_runtime_serves_capture_and_closes_database(runtime_env, monkeypatch):
+@pytest.mark.parametrize('ratings_enabled', [False, True])
+async def test_runtime_serves_capture_and_closes_database(runtime_env, monkeypatch, tmp_path, ratings_enabled):
     started = asyncio.Event()
+    rating_started, rating_cancelled = asyncio.Event(), asyncio.Event()
+    if ratings_enabled:
+        from tara import automation_assessment, task_ratings
+
+        async def waiting_classifier(service, history, directory, hooks):
+            assert hooks is None
+            assert history == 'synthetic-history.csv' and directory == tmp_path
+            rating_started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                rating_cancelled.set()
+
+        def legacy_worker(*args):
+            raise AssertionError('Two classifiers must not write the same tag')
+
+        monkeypatch.setenv('TARA_RATING_HISTORY', 'synthetic-history.csv')
+        monkeypatch.setenv('AUTOMATION_ASSESSMENT_CONFIG', 'synthetic-legacy.json')
+        monkeypatch.setattr(automation_assessment, 'assessment_worker', legacy_worker)
+        monkeypatch.setattr(task_ratings, 'task_rating_worker', waiting_classifier)
     ports = []
     original = runtime.web.TCPSite
     class InstrumentedSite(original):
@@ -63,6 +85,8 @@ async def test_runtime_serves_capture_and_closes_database(runtime_env, monkeypat
     task = asyncio.create_task(runtime.run())
     try:
         await asyncio.wait_for(started.wait(), 5)
+        if ratings_enabled:
+            await asyncio.wait_for(rating_started.wait(), 5)
         async with aiohttp.ClientSession() as client:
             async with client.get(f'http://127.0.0.1:{ports[0]}/health') as response:
                 assert response.status == 200 and (await response.json())['capture_enabled']
@@ -73,6 +97,7 @@ async def test_runtime_serves_capture_and_closes_database(runtime_env, monkeypat
         FakeBot.instances[0].stop.set()
         await asyncio.wait_for(task, 5)
         assert FakeBot.instances[0].closed
+        assert rating_cancelled.is_set() == ratings_enabled
         with pytest.raises(sqlite3.ProgrammingError):
             FakeBot.instances[0].service.store.open_tasks(42)
     finally:
