@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     notion_page_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS reel_jobs (
+    task_id INTEGER PRIMARY KEY, url TEXT NOT NULL, shared_url TEXT NOT NULL, note TEXT NOT NULL,
+    title TEXT, finished INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0,
+    next_try REAL NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS keywords (
     category TEXT NOT NULL,
     keyword TEXT NOT NULL,
@@ -246,6 +251,7 @@ class Store:
             self.db.execute("DELETE FROM notion_sync_blocked WHERE task_id = ?", (task_id,))
             self.db.execute("DELETE FROM notion_title_sync WHERE task_id = ?", (task_id,))
             self.db.execute("DELETE FROM notion_date_sync WHERE task_id = ?", (task_id,))
+            self.db.execute("DELETE FROM reel_jobs WHERE task_id = ?", (task_id,))
             self.db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
     def open_tasks(self, user_id: int, category: str | None = None) -> list[Task]:

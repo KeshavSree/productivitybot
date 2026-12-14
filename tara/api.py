@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from aiohttp import web
 
+from .calendar_capture import CalendarQueue
 from .core import CaptureConflict, TaskService
 from .parser import split_tasks
 
@@ -53,6 +54,9 @@ class CaptureConfig:
 def create_app(service: TaskService, config: CaptureConfig | None = None) -> web.Application:
     # Requests commit locally and return promptly; the runtime owns remote sync.
     app = web.Application(client_max_size=16 * 1024)
+    calendar = CalendarQueue(service.store, config.user_id) if config and config.mac_key_hash else None
+    if calendar:
+        app.cleanup_ctx.append(calendar.lifecycle)
     recent_requests: deque[float] = deque()
 
     def error(message: str, status: int):
@@ -96,6 +100,19 @@ def create_app(service: TaskService, config: CaptureConfig | None = None) -> web
             return error("Request body is too large", 413)
         except (json.JSONDecodeError, UnicodeDecodeError):
             return error("Invalid JSON", 400)
+        if add_only and isinstance(body, dict) and body.get("kind") == "calendar":
+            request_id = body.get("request_id")
+            if set(body) != {"kind", "event", "request_id"} or not isinstance(request_id, str) or not REQUEST_ID.fullmatch(request_id):
+                return error("Send a calendar event and a valid request_id", 400)
+            try:
+                replay = calendar.accept(request_id, body["event"])
+            except ValueError as exc:
+                return error(str(exc), 400)
+            except FileExistsError as exc:
+                return error(str(exc), 409)
+            return web.json_response({"request_id": request_id, "action": "calendar_queued", "replayed": replay,
+                                      "sync_status": "queued" if calendar.credentials.is_file() else "awaiting_google"},
+                                     headers={"Cache-Control": "no-store"})
         if not isinstance(body, dict) or set(body) - {"text", "request_id"}:
             return error("Send an object containing text and request_id only", 400)
         text, request_id = body.get("text"), body.get("request_id")

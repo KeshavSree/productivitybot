@@ -52,6 +52,19 @@ server {
         proxy_set_header Host $host;
         proxy_read_timeout 10s;
     }
+    location = /reels/mcp {
+        # The application accepts POST and returns 405 for unsupported methods.
+        access_log off;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_read_timeout 275s;
+    }
+    location ^~ /reels/video/ {
+        limit_except GET { deny all; }
+        access_log off;
+        error_log /dev/null crit;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;
+    }
     location = /health {
         proxy_pass http://127.0.0.1:8080;
     }

@@ -71,6 +71,11 @@ async def run() -> None:
                             os.environ['TARA_RATING_SOURCE'], os.environ['TARA_RATING_INTEGRATION'],
                             os.environ['TARA_RATING_WORKSPACE'], mode)
         app.router.add_post(ROUTE, hooks.handle)
+    reel_work = None
+    if notion and (origin := os.getenv("TARA_REEL_WORK_ORIGIN")):
+        from .reel_work import Work
+        reel_work = Work(service, Path(os.getenv("DATA_DIR", "./data")), origin, os.environ["CAPTURE_USER_ID"])
+        reel_work.install(app)
     runner = web.AppRunner(app, access_log=None, shutdown_timeout=15)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -98,6 +103,8 @@ async def run() -> None:
                     service, assessment_config,
                     Path(os.getenv("DATA_DIR", "./data")) / "automation-assessments.sqlite3"
                 ), name="automation-assessment"))
+            if reel_work:
+                tasks.append(asyncio.create_task(reel_work.run(), name="reel-work"))
             if gradescope_config:
                 tasks.append(asyncio.create_task(gradescope_worker(service, gradescope_config), name="gradescope"))
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)

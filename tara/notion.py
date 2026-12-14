@@ -134,7 +134,8 @@ class Notion:
         })
         return data["results"][0]["id"] if data["results"] else None
 
-    async def add_task(self, content: str, category: str, source_id: str | None = None) -> str:
+    async def add_task(self, content: str, category: str, source_id: str | None = None,
+                       *, shared_url: str | None = None, note: str = "") -> str:
         properties = {
             TITLE_PROP: {"title": [{"text": {"content": content[:2000]}}]},
             CATEGORY_PROP: {"select": {"name": category}},
@@ -142,10 +143,17 @@ class Notion:
         }
         if source_id:
             properties[SOURCE_PROP] = {"rich_text": [{"text": {"content": source_id}}]}
-        data = await self._req("POST", "/pages", {
-            "parent": {"database_id": self.database_id},
-            "properties": properties,
-        })
+        payload = {"parent": {"database_id": self.database_id}, "properties": properties}
+        if shared_url:
+            blocks = [{"type": "paragraph", "paragraph": {"rich_text": [
+                {"type": "text", "text": {"content": shared_url, "link": {"url": shared_url}}}
+            ]}}]
+            for i in range(0, len(note), 2000):
+                blocks.append({"type": "paragraph", "paragraph": {"rich_text": [
+                    {"type": "text", "text": {"content": note[i:i+2000]}}
+                ]}})
+            payload["children"] = blocks
+        data = await self._req("POST", "/pages", payload)
         return data["id"]
 
     async def update_task(self, page_id: str, category: str, done: bool) -> None:

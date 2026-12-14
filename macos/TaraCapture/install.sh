@@ -7,7 +7,7 @@ build=$(mktemp -d)
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$build/Tara Capture.app/Contents/MacOS"
 cp Info.plist "$build/Tara Capture.app/Contents/"
-swiftc -O main.swift -o "$build/Tara Capture.app/Contents/MacOS/TaraCapture"
+swiftc -O CalendarInput.swift main.swift -o "$build/Tara Capture.app/Contents/MacOS/TaraCapture"
 codesign --force --sign - "$build/Tara Capture.app"
 mkdir -p "$HOME/Applications" "$HOME/Library/LaunchAgents"
 if [[ -e "$app" ]] && [[ "$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier)" != com.tara.capture ]]; then exit 1; fi

@@ -8,7 +8,7 @@ Tara captures tasks throughout the day and keeps them organized on a Notion boar
 | --- | --- |
 | Siri on iPhone | Say “Siri, Tara,” then dictate a task. The Shortcut sends the text and returns a confirmation. [Shortcut setup](docs/phone-capture.md#2-build-one-shortcut-named-tara) |
 | Discord bot | DM Tara, use `/add`, or type `t` followed by a task in a server channel. Use `/list` to move or finish tasks. |
-| Mac hotkey | Press **Control–Shift–Space** from any app, type a task, and press **Return** to submit. [Mac app](macos/TaraCapture) |
+| Mac hotkey | Press **Control–Shift–Space** from any app, type a task, and press **Return** to submit. Press the same hotkey again to switch to [Google Calendar capture](docs/hotkey-calendar.md). [Mac app](macos/TaraCapture) |
 
 ## Task board
 
@@ -55,3 +55,7 @@ python -m pytest -q
 ```
 
 To run the worker, configure `DISCORD_TOKEN` in a local `.env` and run `python -m tara`. Set `NOTION_TOKEN` and `NOTION_DATABASE_ID` to sync to a development board. [Environment settings](.env.example) · [Lightsail operations](deploy/lightsail/README.md)
+
+## Instagram Reels
+
+Share a public Reel through Siri, Discord, or the Mac hotkey. Tara saves the link and your optional note on the card. A paired ChatGPT Work cloud chat receives the complete MP4 with sound and can return a title for that same card using your ChatGPT subscription. An audiovisual connection test must pass before real clips are released. [Set up Tara Reels](docs/reel-work.md)

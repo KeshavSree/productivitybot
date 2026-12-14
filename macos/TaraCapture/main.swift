@@ -10,12 +10,6 @@ let keyQuery: [String: Any] = [
     kSecAttrAccount as String: "text-intake"
 ]
 
-struct CaptureError: LocalizedError {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var errorDescription: String? { message }
-}
-
 func deviceKey(create: Bool = false) throws -> Data {
     var lookup = keyQuery
     lookup[kSecReturnData as String] = true
@@ -39,7 +33,9 @@ func deviceKey(create: Bool = false) throws -> Data {
 
 struct Entry: Codable {
     let request_id: String
-    let text: String
+    let text: String?
+    var kind: String? = nil
+    var event: CalendarEvent? = nil
 }
 
 struct Receipt: Decodable {
@@ -61,7 +57,7 @@ final class ConfirmationMark: NSView {
     var progress: CGFloat = 0 { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.setStroke()
+        NSColor.systemBlue.setStroke()
         let center = NSPoint(x: bounds.midX, y: bounds.midY)
         let ring = NSBezierPath()
         ring.lineWidth = 2.3
@@ -86,15 +82,46 @@ final class ConfirmationMark: NSView {
     }
 }
 
+final class DraftView: NSTextView {
+    var placeholder = "" { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if string.isEmpty, let font {
+            (placeholder as NSString).draw(at: textContainerOrigin, withAttributes: [
+                .font: font, .foregroundColor: NSColor.placeholderTextColor
+            ])
+        }
+    }
+}
+
 final class CapturePanel: NSPanel {
     var isLaunchingOrb = false
+
+    // This accessory panel has no Edit menu to dispatch the standard shortcuts.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option, .function])
+        guard event.type == .keyDown, modifiers == .command,
+              let editor = firstResponder as? DraftView else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "c": editor.copy(nil)
+        case "x": editor.cut(nil)
+        case "v": editor.paste(nil)
+        case "a": editor.selectAll(nil)
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         isLaunchingOrb ? frameRect : super.constrainFrameRect(frameRect, to: screen)
     }
     override var canBecomeKey: Bool { true }
 }
 
-final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowDelegate {
+final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 550, height: 68),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let editor = NSView()
@@ -103,7 +130,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
     let capturedTitle = NSTextField(labelWithString: "")
     var animation: Timer?
     var restingFrame: NSRect?
-    let field = NSTextField()
+    let icon = NSImageView()
+    var calendarMode = false
+    let field = DraftView()
+    let scroll = NSScrollView()
+    let compactSize = NSSize(width: 550, height: 68)
+    var compactFrame = NSRect.zero
+    var resizeTimer: Timer?
+    var resizeTarget: NSRect?
     let hint = NSTextField(labelWithString: "")
     var keyRef: EventHotKeyRef?
     let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
@@ -144,7 +178,15 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
             }
             content = NSView(frame: bounds)
             glass.contentView = content
-            panel.contentView = glass
+            // Match the window's visible silhouette to the glass. Clipping
+            // only the glass's own content leaves its outer effects unbounded.
+            let shell = NSView(frame: bounds)
+            shell.wantsLayer = true
+            shell.layer?.cornerRadius = glass.cornerRadius
+            shell.layer?.masksToBounds = true
+            glass.autoresizingMask = [.width, .height]
+            shell.addSubview(glass)
+            panel.contentView = shell
         } else {
             let blur = NSVisualEffectView(frame: bounds)
             blur.material = .hudWindow
@@ -155,6 +197,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
             panel.contentView = blur
             content = blur
         }
+        editor.autoresizingMask = [.width, .height]
         editor.frame = bounds
         content.addSubview(editor)
         mark.translatesAutoresizingMaskIntoConstraints = false
@@ -165,19 +208,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
         capturedTitle.font = .systemFont(ofSize: 22)
         capturedTitle.lineBreakMode = .byTruncatingTail
         capturedTitle.maximumNumberOfLines = 1
-        capturedTitle.translatesAutoresizingMaskIntoConstraints = false
         capturedTitle.isHidden = true
         content.addSubview(capturedTitle)
         NSLayoutConstraint.activate([
             mark.widthAnchor.constraint(equalToConstant: 44),
             mark.heightAnchor.constraint(equalToConstant: 44),
             mark.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            mark.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            capturedTitle.leadingAnchor.constraint(equalTo: editor.leadingAnchor, constant: 24),
-            capturedTitle.trailingAnchor.constraint(equalTo: editor.trailingAnchor, constant: -68),
-            capturedTitle.centerYAnchor.constraint(equalTo: content.centerYAnchor)
+            mark.centerYAnchor.constraint(equalTo: content.centerYAnchor)
         ])
-        panel.delegate = self
         panel.title = "Tara Capture"
         panel.setAccessibilityLabel("Tara Capture")
         panel.isOpaque = false
@@ -186,35 +224,45 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        let icon = NSImageView(image: NSImage(systemSymbolName: "checklist", accessibilityDescription: nil)!)
+        updateMode()
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 21, weight: .regular)
         icon.contentTintColor = .secondaryLabelColor
-        field.placeholderString = "Add a task to Tara"
-        field.setAccessibilityLabel("Task")
         field.font = .systemFont(ofSize: 22)
-        field.isBordered = false
         field.drawsBackground = false
-        field.focusRingType = .none
-        field.cell?.usesSingleLineMode = true
+        field.isRichText = false
+        field.isAutomaticQuoteSubstitutionEnabled = false
+        field.isAutomaticDashSubstitutionEnabled = false
+        field.allowsUndo = true
+        field.isHorizontallyResizable = false
+        field.isVerticallyResizable = true
+        field.textContainerInset = .zero
+        field.textContainer?.lineFragmentPadding = 0
+        field.textContainer?.widthTracksTextView = true
+        field.autoresizingMask = [.width]
         field.delegate = self
-        field.target = self
-        field.action = #selector(submit)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.documentView = field
         hint.font = .systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
-        for view in [icon, field, hint] {
+        for view in [icon, scroll, hint] {
             editor.addSubview(view)
             view.translatesAutoresizingMaskIntoConstraints = false
         }
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: editor.leadingAnchor, constant: 24),
-            icon.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+            icon.centerYAnchor.constraint(equalTo: editor.topAnchor, constant: 33),
             icon.widthAnchor.constraint(equalToConstant: 25),
-            field.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 14),
-            field.trailingAnchor.constraint(equalTo: editor.trailingAnchor, constant: -24),
-            field.topAnchor.constraint(equalTo: editor.topAnchor, constant: 19),
-            hint.leadingAnchor.constraint(equalTo: field.leadingAnchor),
-            hint.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 3),
-            hint.trailingAnchor.constraint(equalTo: field.trailingAnchor)
+            scroll.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 14),
+            scroll.trailingAnchor.constraint(equalTo: editor.trailingAnchor, constant: -24),
+            scroll.topAnchor.constraint(equalTo: editor.topAnchor, constant: 19),
+            hint.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: hint.topAnchor, constant: -1),
+            hint.heightAnchor.constraint(equalToConstant: 15),
+            hint.bottomAnchor.constraint(equalTo: editor.bottomAnchor, constant: -5),
+            hint.trailingAnchor.constraint(equalTo: scroll.trailingAnchor)
         ])
     }
 
@@ -224,15 +272,24 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
     }
 
     func toggle() {
-        if animation != nil { dismiss(); show() } else if panel.isVisible { dismiss() } else { show() }
+        if animation != nil || !panel.isVisible {
+            show()
+        } else {
+            calendarMode.toggle()
+            updateMode()
+        }
     }
 
     func show() {
         if animation != nil { dismiss() }
-        hint.stringValue = state
+        if field.string.isEmpty { calendarMode = false }
+        updateMode()
         let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         if let frame = screen?.visibleFrame {
-            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.midY + frame.height * 0.13))
+            let width = min(compactSize.width, frame.width - 24)
+            compactFrame = NSRect(x: frame.midX - width / 2, y: frame.midY + frame.height * 0.13,
+                                  width: width, height: compactSize.height)
+            resizeDraft(on: frame, animated: false)
         }
         if outsideClick == nil {
             outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
@@ -243,11 +300,52 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
         panel.makeFirstResponder(field)
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        if panel.isVisible && (outsideClick != nil || animation != nil) { dismiss() }
+    func resizeDraft(on screen: NSRect, animated: Bool) {
+        guard let font = field.font, compactFrame.width > 0 else { return }
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        let text = field.string as NSString
+        let horizontalInsets: CGFloat = 24 + 25 + 14 + 24
+        let expand = text.size(withAttributes: attributes).width > compactFrame.width - horizontalInsets
+            || field.string.rangeOfCharacter(from: .newlines) != nil
+        var target = compactFrame
+        if expand {
+            let width = min(810, screen.width - 24)
+            let measured = text.boundingRect(with: NSSize(width: width - horizontalInsets, height: .greatestFiniteMagnitude),
+                                             options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+            let height = min(max(140, ceil(measured.height) + 54), min(320, compactFrame.maxY - screen.minY - 12))
+            // Shift the original line left while opening more space to its right and below.
+            let x = min(max(screen.minX + 12, compactFrame.minX - (width - compactFrame.width) / 3),
+                        screen.maxX - width - 12)
+            target = NSRect(x: x, y: compactFrame.maxY - height, width: width, height: height)
+        }
+        if animated && resizeTarget == target { return }
+        resizeTimer?.invalidate()
+        resizeTarget = target
+        let start = panel.frame
+        guard animated, start != target, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            panel.setFrame(target, display: true)
+            return
+        }
+        let began = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            let t = min(1, (CACurrentMediaTime() - began) / 0.18)
+            let fraction = 1 - pow(1 - t, 3)
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * fraction }
+            self.panel.setFrame(NSRect(x: mix(start.minX, target.minX), y: mix(start.minY, target.minY),
+                                       width: mix(start.width, target.width), height: mix(start.height, target.height)), display: true)
+            if t >= 1 {
+                timer.invalidate()
+                self.field.scrollRangeToVisible(self.field.selectedRange())
+            }
+        }
+        resizeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     func dismiss() {
+        resizeTimer?.invalidate()
+        resizeTarget = nil
         animation?.invalidate()
         animation = nil
         if let monitor = outsideClick { NSEvent.removeMonitor(monitor); outsideClick = nil }
@@ -255,30 +353,57 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
         panel.isLaunchingOrb = false
         if let frame = restingFrame { panel.setFrame(frame, display: false); restingFrame = nil }
         panel.alphaValue = 1
-        editor.isHidden = false
+        if editor.superview == nil, let content = mark.superview {
+            editor.frame = content.bounds
+            content.addSubview(editor, positioned: .below, relativeTo: mark)
+        }
         mark.isHidden = true
         capturedTitle.isHidden = true
         capturedTitle.stringValue = ""
     }
 
-    func controlTextDidChange(_ notification: Notification) {
-        hint.stringValue = state
+    func updateMode() {
+        icon.image = NSImage(systemSymbolName: calendarMode ? "calendar" : "checklist", accessibilityDescription: nil)
+        field.placeholder = calendarMode ? "Add to Calendar" : "Add a task to Tara"
+        field.setAccessibilityLabel(calendarMode ? "Calendar event" : "Task")
+        mark.setAccessibilityLabel(calendarMode ? "Event saved on this Mac" : "Task saved on this Mac")
+        updateHint()
+    }
+
+    func updateHint() {
+        if calendarMode && !field.string.isEmpty {
+            do { hint.stringValue = try CalendarInput(field.string).preview }
+            catch { hint.stringValue = error.localizedDescription }
+        } else { hint.stringValue = state }
+    }
+
+    func textDidChange(_ notification: Notification) {
+        updateHint()
+        if panel.isVisible, let frame = panel.screen?.visibleFrame { resizeDraft(on: frame, animated: true) }
     }
 
     func animateCapture(_ title: String) {
         guard panel.isVisible, let screen = panel.screen else { return }
         let frame = panel.frame
+        resizeTimer?.invalidate()
         restingFrame = frame
         panel.makeFirstResponder(nil)
-        editor.isHidden = true
+        // The input row and calendar preview also enforce a minimum width while
+        // hidden. Detach the editor for the flight and restore it on dismissal.
+        editor.removeFromSuperview()
         capturedTitle.stringValue = title
+        // A constrained label contributes its text width to the window's minimum
+        // size even when hidden. Lay it out only for the stationary checkmark.
+        let titleHeight = capturedTitle.intrinsicContentSize.height
+        capturedTitle.frame = NSRect(x: 24, y: (frame.height - titleHeight) / 2,
+                                     width: max(0, frame.width - 92), height: titleHeight)
         capturedTitle.isHidden = false
         mark.isHidden = false
         let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         mark.progress = reduced ? 1 : 0
         panel.isLaunchingOrb = !reduced
         NSAccessibility.post(element: mark, notification: .announcementRequested, userInfo: [
-            .announcement: "Task saved on this Mac", .priority: NSAccessibilityPriorityLevel.medium.rawValue
+            .announcement: calendarMode ? "Event saved on this Mac" : "Task saved on this Mac", .priority: NSAccessibilityPriorityLevel.medium.rawValue
         ])
         let start = CACurrentMediaTime()
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
@@ -296,17 +421,28 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
             self.capturedTitle.isHidden = true
             let flight = min(1, (t - flightStart) / 0.52)
             let rise = (screen.frame.maxY + 12 - frame.minY) * pow(flight, 2.5)
-            // Tie width to distance traveled so each edge traces a reciprocal curve.
-            let width = max(frame.height, frame.width / (1 + rise / (frame.height * 0.30)))
+            // Finish the reciprocal taper during the visible part of the flight.
+            let distance = pow(min(1, flight / 0.64), 2.5)
+            let remaining = (1 - distance) / (1 + 10 * distance)
+            let diameter = self.compactSize.height
+            let height = diameter + (frame.height - diameter) * remaining
+            let width = diameter + (frame.width - diameter) * remaining
             self.panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.minY + rise,
-                                       width: width, height: frame.height), display: true)
+                                       width: width, height: height), display: true)
             if flight >= 1 { self.dismiss() }
         }
         animation = timer
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if selector == #selector(NSResponder.insertTab(_:)) || selector == #selector(NSResponder.insertBacktab(_:)) {
+            return true
+        }
+        if selector == #selector(NSResponder.insertNewline(_:)) {
+            submit()
+            return true
+        }
         if selector == #selector(NSResponder.cancelOperation(_:)) {
             dismiss()
             return true
@@ -315,15 +451,19 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
     }
 
     @objc func submit() {
-        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         guard text.unicodeScalars.count <= 4000 else { hint.stringValue = "Use 4,000 characters or fewer."; return }
-        let entry = Entry(request_id: UUID().uuidString, text: text)
+        let entry: Entry
+        if calendarMode {
+            do { entry = Entry(request_id: UUID().uuidString, text: nil, kind: "calendar", event: try CalendarInput(text).event) }
+            catch { hint.stringValue = error.localizedDescription; return }
+        } else { entry = Entry(request_id: UUID().uuidString, text: text) }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             try JSONEncoder().encode(entry).write(to: directory.appendingPathComponent(entry.request_id + ".json"), options: .atomic)
-            field.stringValue = ""
+            field.string = ""
             animateCapture(text)
             flush()
         } catch { hint.stringValue = "Couldn’t save this task on your Mac. Try again." }
@@ -372,14 +512,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate, NSWindowD
             DispatchQueue.main.async {
                 let status = (response as? HTTPURLResponse)?.statusCode
                 let receipt = data.flatMap { try? JSONDecoder().decode(Receipt.self, from: $0) }
-                if status == 200 && receipt?.request_id == entry.request_id && receipt?.action == "added" {
+                if status == 200 && receipt?.request_id == entry.request_id && receipt?.action == (entry.kind == "calendar" ? "calendar_queued" : "added") {
                     do { try FileManager.default.removeItem(at: file) }
                     catch { self.deferSend("Task accepted. Retrying local cleanup."); return }
                     self.sending = false
                     self.retry?.invalidate()
                     self.retryDelay = 5
-                    self.state = ""
-                    self.hint.stringValue = ""
+                    self.state = receipt?.sync_status == "awaiting_google" ? "Event queued. Connect Google Calendar to Tara." : ""
+                    self.updateHint()
                     self.flush()
                 } else if [400, 409, 413].contains(status ?? 0) || (status == 200 && receipt?.action == "empty") {
                     // Retain rejected text, and allow later valid entries to proceed.

@@ -13,6 +13,7 @@ from rapidfuzz import fuzz
 
 from .classifier import Classifier, Result
 from .notion import Notion, NotionError
+from .reels import find_reel
 from .parser import parse, split_tasks
 from .dates import date_mentions, extract_date, task_date
 from .store import Store, Task
@@ -206,7 +207,21 @@ class TaskService:
 
     def _add_local(self, user_id: int, text: str, category: str | None = None) -> list[Added]:
         added = []
-        for parsed in parse(text):
+        for piece in split_tasks(text):
+            parsed_tasks = parse(piece)
+            if not parsed_tasks:
+                continue
+            parsed = parsed_tasks[0]
+            reel = find_reel(piece)
+            if reel:
+                note = find_reel(parsed.content) or reel
+                title, due_date = task_date(note.note)
+                result = self.classifier.classify(title or reel.url, parsed.explicit_category)
+                task = self.store.add_task(user_id, reel.url, result.category, due_date)
+                self.store.db.execute("INSERT INTO reel_jobs (task_id,url,shared_url,note) VALUES (?,?,?,?)",
+                                      (task.id, reel.url, reel.shared_url, reel.note))
+                added.append(Added(task, result))
+                continue
             title, due_date = task_date(parsed.content)
             explicit = parsed.explicit_category
             # A date can follow the routing phrase: 'merch for Stack tomorrow'.
@@ -230,11 +245,12 @@ class TaskService:
         for piece in pieces:
             if cancellation_text(piece):
                 continue
-            if negated_completion(piece):
+            reel = find_reel(piece)
+            if not reel and negated_completion(piece):
                 actions.append("no_change")
                 messages.append("That describes an unfinished task. Nothing was marked complete.")
                 continue
-            name = completion_text(piece)
+            name = None if reel else completion_text(piece)
             if name:
                 matches = matching_tasks(name, self.store.open_tasks(user_id))
                 if len(matches) == 1:
@@ -291,7 +307,10 @@ class TaskService:
             from .correction import Decision
             started = time.monotonic()
             try:
-                decision = await asyncio.wait_for(self.correction.correct(user_id, text), timeout=7)
+                if any(find_reel(piece) for piece in split_tasks(text)):
+                    decision = Decision(text)
+                else:
+                    decision = await asyncio.wait_for(self.correction.correct(user_id, text), timeout=7)
             except asyncio.TimeoutError:
                 decision = Decision(text, "fallback", evidence={"failure": "capture_timeout"})
             decision.evidence["latency_ms"] = round((time.monotonic() - started) * 1000)
@@ -377,7 +396,10 @@ class TaskService:
                 source_id = self.store.source_id(task.id)
                 page = await self.notion.find_task(source_id)
                 if not page:
-                    page = await self.notion.add_task(task.content, task.category, source_id)
+                    reel = self.store.db.execute("SELECT shared_url,note FROM reel_jobs WHERE task_id=?",
+                                                 (task.id,)).fetchone()
+                    details = dict(reel) if reel else {}
+                    page = await self.notion.add_task(task.content, task.category, source_id, **details)
                 self.store.set_notion_page(task.id, page)
                 task.notion_page_id = page
             await self.notion.update_task(task.notion_page_id, task.category, task.done)
